@@ -23,11 +23,7 @@ namespace Pervaxis.Vpa.Vending.Modules.AdminModules.Pricing.Models.Requests;
 /// <summary>Input fields for creating or replacing a pricing item.</summary>
 public sealed record PricingItemRequest
 {
-    /// <summary>Gets the unique system product identifier.</summary>
-    [Required, MaxLength(64)]
-    public string SystemProductId { get; init; } = string.Empty;
-
-    /// <summary>Gets the name used by the vending system.</summary>
+    /// <summary>Gets the name used by the vending system for display.</summary>
     [Required, MaxLength(255)]
     public string SystemProductName { get; init; } = string.Empty;
 
@@ -35,7 +31,7 @@ public sealed record PricingItemRequest
     [Range(typeof(decimal), "0.01", "1000000.00")]
     public decimal VendPrice { get; init; }
 
-    /// <summary>Gets the customer-facing product name.</summary>
+    /// <summary>Gets the operator-entered product name.</summary>
     [Required, MaxLength(255)]
     public string ProductName { get; init; } = string.Empty;
 }

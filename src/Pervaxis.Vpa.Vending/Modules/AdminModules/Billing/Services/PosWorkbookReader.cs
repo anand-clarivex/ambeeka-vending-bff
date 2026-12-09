@@ -126,6 +126,81 @@ public sealed class PosWorkbookReader
         return new PosWorkbookResult(transactions, issues, rowsWithoutProductName, ignoredRows);
     }
 
+    /// <summary>
+    /// Copies the named POS columns of every row, keyed by the sheet row number, in the order given.
+    /// Columns are located by their header text, so the layout of the uploaded file doesn't need to match.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<PosSourceCell?>> ReadSourceCells(Stream workbookStream, IReadOnlyList<string> sourceHeaders)
+    {
+        using var archive = new ZipArchive(workbookStream, ZipArchiveMode.Read, leaveOpen: true);
+        var worksheetEntry = archive.Entries
+            .Where(entry => entry.FullName.StartsWith("xl/worksheets/", StringComparison.OrdinalIgnoreCase)
+                && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(entry => entry.FullName, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault()
+            ?? throw InvalidWorkbook("The workbook does not contain a worksheet.");
+
+        var sharedStringsEntry = archive.GetEntry("xl/sharedStrings.xml");
+        var sharedStrings = sharedStringsEntry is null
+            ? []
+            : LoadXml(sharedStringsEntry).Descendants().Where(element => element.Name.LocalName == "si")
+                .Select(item => string.Concat(item.Descendants().Where(element => element.Name.LocalName == "t").Select(element => element.Value)))
+                .ToArray();
+
+        var rows = LoadXml(worksheetEntry).Descendants().Where(element => element.Name.LocalName == "row").ToArray();
+        var header = FindHeader(rows, sharedStrings);
+        var columnIndexes = sourceHeaders.Select(name =>
+        {
+            var normalized = NormalizeHeader(name);
+            return header.Values.Where(pair => pair.Value == normalized).Select(pair => (int?)pair.Key).FirstOrDefault()
+                ?? throw InvalidWorkbook($"The POS workbook is missing the '{name}' column.");
+        }).ToArray();
+
+        var result = new Dictionary<int, IReadOnlyList<PosSourceCell?>>();
+        for (var rowIndex = 0; rowIndex < rows.Length; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            var typed = ReadTypedRow(row, sharedStrings);
+            result[GetRowNumber(row, rowIndex + 1)] = columnIndexes
+                .Select(index => typed.TryGetValue(index, out var cell) ? cell : null)
+                .ToArray();
+        }
+
+        return result;
+    }
+
+    private static Dictionary<int, PosSourceCell> ReadTypedRow(XElement row, IReadOnlyList<string> sharedStrings)
+    {
+        var values = new Dictionary<int, PosSourceCell>();
+        var nextColumnIndex = 0;
+        foreach (var cell in row.Elements().Where(element => element.Name.LocalName == "c"))
+        {
+            var reference = (string?)cell.Attribute("r");
+            var index = string.IsNullOrWhiteSpace(reference) ? nextColumnIndex : ColumnIndex(reference);
+            nextColumnIndex = index + 1;
+
+            var type = (string?)cell.Attribute("t");
+            if (type == "inlineStr")
+            {
+                var text = string.Concat(cell.Descendants().Where(element => element.Name.LocalName == "t").Select(element => element.Value));
+                values[index] = new PosSourceCell(text, null);
+                continue;
+            }
+
+            var value = cell.Elements().FirstOrDefault(element => element.Name.LocalName == "v")?.Value;
+            if (value is null)
+                continue;
+            if (type == "s" && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var stringIndex))
+                values[index] = new PosSourceCell(stringIndex >= 0 && stringIndex < sharedStrings.Count ? sharedStrings[stringIndex] : null, null);
+            else if (type is null or "n" && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                values[index] = new PosSourceCell(null, number);
+            else
+                values[index] = new PosSourceCell(value, null);
+        }
+
+        return values;
+    }
+
     private static HeaderRow FindHeader(IReadOnlyList<XElement> rows, IReadOnlyList<string> sharedStrings)
     {
         for (var rowIndex = 0; rowIndex < Math.Min(rows.Count, 30); rowIndex++)

@@ -178,4 +178,36 @@ public sealed class BillingImportsController(
                 exception.IgnoredRows));
         }
     }
+
+    /// <summary>Attaches the original workbook to an import uploaded before files were stored. The file must match the import exactly.</summary>
+    [HttpPut("{id:guid}/source-file")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(BillingImportService.MaximumUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = BillingImportService.MaximumUploadBytes)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> AttachSourceFileAsync(
+        Guid id,
+        [FromForm] UploadBillingWorkbookRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await importService.AttachSourceFileAsync(id, request.File, cancellationToken) switch
+            {
+                AttachSourceFileResult.Attached => Ok(new { message = "The original workbook was attached to this import." }),
+                AttachSourceFileResult.AlreadyAttached => Ok(new { message = "This import already has its original workbook attached." }),
+                AttachSourceFileResult.DoesNotMatchImport => BadRequest(new { message = "This file does not match the stored import. Attach the same workbook that was imported." }),
+                _ => NotFound(),
+            };
+        }
+        catch (InvalidPosWorkbookException exception)
+        {
+            return BadRequest(new BillingImportValidationResponse(
+                "The POS workbook could not be attached.",
+                exception.Issues,
+                exception.IgnoredRows));
+        }
+    }
 }
