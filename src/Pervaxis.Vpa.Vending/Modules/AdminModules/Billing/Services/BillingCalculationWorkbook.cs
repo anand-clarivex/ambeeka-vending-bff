@@ -9,7 +9,7 @@ namespace Pervaxis.Vpa.Vending.Modules.AdminModules.Billing.Services;
 
 /// <summary>
 /// Writes the saved snapshot as an Excel workbook with one "Wk N" sheet per week. Columns A–G are copied from the
-/// original uploaded POS workbook; H–K and the totals come from the saved snapshot without recalculating billing.
+/// original uploaded POS workbook; H–L and the totals come from the saved snapshot without recalculating billing.
 /// </summary>
 public static class BillingCalculationWorkbook
 {
@@ -37,11 +37,13 @@ public static class BillingCalculationWorkbook
     private const int PriceColumn = 8;
     private const int FreeItemColumn = 9;
     private const int NetPriceColumn = 10;
+    private const int ReviewColumn = 11;
+    private const string ReviewFlag = "Review";
 
     private static readonly string[] WeekHeaders =
     [
         "Machine Name", "Payments(Source)", "Card Number", "Brand", "Settlement Amount", "Settlement Time",
-        "Product Name (Item # / Price)", "Product Name", "Price", "Free Item", "Net Price",
+        "Product Name (Item # / Price)", "Product Name", "Price", "Free Item", "Net Price", "Review",
     ];
 
     /// <summary>Builds the workbook. Throws <see cref="InvalidOperationException"/> when a row's original workbook is missing.</summary>
@@ -104,6 +106,8 @@ public static class BillingCalculationWorkbook
             cells[PriceColumn] = new Cell(row.Price, CurrencyStyle);
             cells[FreeItemColumn] = new Cell(row.FreeItem, CurrencyStyle);
             cells[NetPriceColumn] = new Cell(row.NetPrice, CurrencyStyle);
+            // Mirrors the Weekly results grid: rows the snapshot flagged for review say "Review"; others stay blank.
+            cells[ReviewColumn] = new Cell(row.HighlightForReview ? ReviewFlag : null);
             rows.Add(cells);
 
             priceTotal += row.Price;
