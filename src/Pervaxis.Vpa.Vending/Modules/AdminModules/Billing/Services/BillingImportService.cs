@@ -91,6 +91,7 @@ public sealed class BillingImportService(
             RowsWithoutProductName = parsed.RowsWithoutProductName,
             IgnoredRowsJson = JsonSerializer.Serialize(parsed.IgnoredRows, JsonOptions),
             CreatedAt = now,
+            OriginalFile = bytes,
             Transactions = parsed.Transactions.ToList(),
         };
 
@@ -123,6 +124,42 @@ public sealed class BillingImportService(
             parsed.IgnoredRows);
     }
 
+    /// <summary>
+    /// Stores the original workbook for an import uploaded before files were kept. The file must be byte-identical
+    /// to the import it is attached to. No transactions or calculations are changed.
+    /// </summary>
+    public async Task<AttachSourceFileResult> AttachSourceFileAsync(
+        Guid importId,
+        IFormFile? file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+            throw InvalidFile("Select a non-empty .xlsx workbook to attach.");
+        if (file.Length > MaximumUploadBytes)
+            throw InvalidFile("The workbook exceeds the 15 MB upload limit.");
+
+        await using var memory = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(memory, cancellationToken);
+        var bytes = memory.ToArray();
+        if (bytes.Length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4B)
+            throw InvalidFile("The uploaded file is not a valid .xlsx workbook.");
+
+        var import = await dbContext.BillingImports
+            .FirstOrDefaultAsync(item => item.Id == importId, cancellationToken);
+        if (import is null)
+            return AttachSourceFileResult.NotFound;
+
+        var contentSha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        if (contentSha256 != import.ContentSha256)
+            return AttachSourceFileResult.DoesNotMatchImport;
+        if (import.OriginalFile is not null)
+            return AttachSourceFileResult.AlreadyAttached;
+
+        import.OriginalFile = bytes;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return AttachSourceFileResult.Attached;
+    }
+
     private static InvalidPosWorkbookException InvalidFile(string message) =>
         new([new BillingImportValidationIssue(null, "File", message)]);
 
@@ -143,6 +180,14 @@ public sealed class BillingImportService(
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
         };
+}
+
+public enum AttachSourceFileResult
+{
+    Attached,
+    AlreadyAttached,
+    NotFound,
+    DoesNotMatchImport,
 }
 
 public sealed class DuplicateBillingImportException(BillingImportDuplicateResponse response)

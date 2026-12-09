@@ -24,5 +24,8 @@ public sealed class BillingImport
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>The uploaded .xlsx bytes; null for imports made before the file was stored.</summary>
+    public byte[]? OriginalFile { get; set; }
+
     public List<BillingImportTransaction> Transactions { get; set; } = [];
 }
