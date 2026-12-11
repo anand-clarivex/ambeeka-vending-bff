@@ -50,7 +50,7 @@ public sealed class BillingCalculationWorkbookTests
         var unmatched = Read("xl/worksheets/sheet3.xml");
         var weekRows = week.Descendants(Ns + "row").ToArray();
         Assert.Equal(new[] { "Machine Name", "Payments(Source)", "Card Number", "Brand", "Settlement Amount", "Settlement Time",
-                "Product Name (Item # / Price)", "Product Name", "Price", "Free Item", "Net Price" },
+                "Product Name (Item # / Price)", "Product Name", "Price", "Free Item", "Net Price", "Review" },
             weekRows[0].Elements(Ns + "c").Select(cell => cell.Descendants(Ns + "t").Single().Value));
         Assert.Equal(includeRows ? 3 : 1, unmatched.Descendants(Ns + "row").Count());
 
@@ -63,6 +63,7 @@ public sealed class BillingCalculationWorkbookTests
             Assert.Equal("=SUM(1,2) & <product> 🍫", data[7].Descendants(Ns + "t").Single().Value);
             Assert.Equal("1", data[8].Attribute("s")!.Value);
             Assert.Equal(3.25m, decimal.Parse(data[8].Element(Ns + "v")!.Value, CultureInfo.InvariantCulture));
+            Assert.Equal("Review", data[11].Descendants(Ns + "t").Single().Value);
 
             var totalRow = weekRows[2].Elements(Ns + "c").ToArray();
             Assert.Equal("SUM(E2:E2)", totalRow[4].Element(Ns + "f")!.Value);
